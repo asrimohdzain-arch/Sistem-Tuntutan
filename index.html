@@ -469,15 +469,16 @@
             <table class="table table-custom">
               <thead>
                 <tr>
-                  <th style="width: 10%;">Bil</th>
-                  <th style="width: 50%;">Perkara</th>
+                  <th style="width: 8%;">Bil</th>
+                  <th style="width: 42%;">Perkara</th>
                   <th style="width: 20%;">Tempat</th>
-                  <th style="width: 20%;">Tarikh</th>
+                  <th style="width: 18%;">Tarikh</th>
+                  <th style="width: 12%;">TINDAKAN</th>
                 </tr>
               </thead>
               <tbody id="claimTableBody">
                 <tr>
-                  <td colspan="4" class="text-center text-muted">Memuatkan data...</td>
+                  <td colspan="5" class="text-center text-muted">Memuatkan data...</td>
                 </tr>
               </tbody>
             </table>
@@ -795,7 +796,7 @@
     tbody.innerHTML = '';
 
     if (claimsData.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-3">Tiada rekod tuntutan dijumpai.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-3">Tiada rekod tuntutan dijumpai.</td></tr>`;
       return;
     }
 
@@ -808,6 +809,27 @@
         <td class="text-center">${item.tempat}</td>
         <td class="text-center">${formattedDate}</td>
       `;
+      const actionCell = document.createElement('td');
+      actionCell.className = 'text-center text-nowrap';
+
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'btn btn-sm btn-outline-primary me-1';
+      editButton.setAttribute('aria-label', 'Kemaskini rekod tuntutan');
+      editButton.title = 'Kemaskini';
+      editButton.innerHTML = '<i class="fas fa-pen"></i>';
+      editButton.addEventListener('click', () => editItemByObject(item));
+
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'btn btn-sm btn-outline-danger';
+      deleteButton.setAttribute('aria-label', 'Padam rekod tuntutan');
+      deleteButton.title = 'Padam';
+      deleteButton.innerHTML = '<i class="fas fa-trash"></i>';
+      deleteButton.addEventListener('click', () => hapusRekod(item));
+
+      actionCell.append(editButton, deleteButton);
+      tr.appendChild(actionCell);
       tbody.appendChild(tr);
     });
   }
@@ -975,6 +997,39 @@
     }
 
     modalInstance.show();
+  }
+
+  function hapusRekod(item) {
+    Swal.fire({
+      title: 'Padam Rekod?',
+      text: `Adakah anda pasti ingin memadam rekod "${item.perkara}"?`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#d33',
+      cancelButtonColor: '#3085d6',
+      confirmButtonText: 'Ya, Padam',
+      cancelButtonText: 'Batal'
+    }).then((result) => {
+      if (result.isConfirmed) {
+        db.collection("tuntutan").doc(item.id).delete()
+          .then(() => {
+            Swal.fire({
+              title: 'Berjaya!',
+              text: 'Rekod tuntutan telah dipadam.',
+              icon: 'success',
+              confirmButtonColor: '#0F2C59'
+            });
+          })
+          .catch((error) => {
+            Swal.fire({
+              title: 'Ralat!',
+              text: error.message,
+              icon: 'error',
+              confirmButtonColor: '#0F2C59'
+            });
+          });
+      }
+    });
   }
 
   // Hapus Semua Data
