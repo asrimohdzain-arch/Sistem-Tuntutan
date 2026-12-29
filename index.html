@@ -8,8 +8,6 @@
   <!-- Bootstrap 5 CSS & FontAwesome -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-  <!-- SweetAlert2 -->
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <!-- Firebase SDK (v9+ Compatibility Mode) -->
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
@@ -281,6 +279,58 @@
 
     .table-custom tr:nth-child(even) {
       background-color: #F7FAFC;
+    }
+
+    .system-notice-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(15, 23, 42, 0.62);
+    }
+
+    .system-notice-dialog {
+      width: min(100%, 460px);
+      padding: 28px;
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.25);
+      text-align: center;
+    }
+
+    .system-notice-icon {
+      margin-bottom: 12px;
+      font-size: 3.5rem;
+    }
+
+    .system-notice-icon[data-type="success"] { color: #198754; }
+    .system-notice-icon[data-type="error"] { color: #dc3545; }
+    .system-notice-icon[data-type="warning"] { color: #f0ad4e; }
+    .system-notice-icon[data-type="info"] { color: #0d6efd; }
+
+    .system-notice-message {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .system-notice-validation {
+      min-height: 1.25rem;
+      color: #dc3545;
+      font-size: 0.875rem;
+      text-align: left;
+    }
+
+    @media (max-width: 575.98px) {
+      .system-notice-dialog {
+        padding: 24px 20px;
+      }
+
+      .system-notice-icon {
+        font-size: 2.75rem;
+      }
     }
 
     /* === FORMAT CETAKAN A4 (1 MUKA SURAT - 15 BARIS) === */
@@ -594,13 +644,9 @@
         <div class="card border-0 shadow-sm mb-3 border-danger">
           <div class="card-body p-3">
             <h6 class="fw-bold text-danger mb-2 fs-6"><i class="fas fa-database me-1"></i>Pengurusan Data Rekod</h6>
-            <p class="small text-muted mb-3 text-center">Urus atau padam rekod tuntutan tersimpan menggunakan nombor BIL.</p>
+            <p class="small text-muted mb-3 text-center">Padam semua rekod tuntutan tersimpan.</p>
             
             <div class="d-flex flex-column gap-2 align-items-center">
-              <button class="btn-pill-blue btn-pill-compact" onclick="promptEditByBil()">
-                <i class="fas fa-edit"></i> Kemaskini Rekod Tuntutan
-              </button>
-
               <button class="btn-pill-blue btn-pill-compact" style="background-color: #9B2C2C; border-color: #C53030;" onclick="hapusSemuaData()">
                 <i class="fas fa-trash-alt"></i> Hapus Semua Rekod Tuntutan
               </button>
@@ -672,6 +718,24 @@
   </div>
 </div>
 
+<div id="systemNoticeBackdrop" class="system-notice-backdrop d-none" aria-hidden="true">
+  <section class="system-notice-dialog" role="dialog" aria-modal="true" aria-labelledby="systemNoticeTitle" aria-describedby="systemNoticeMessage">
+    <div id="systemNoticeIcon" class="system-notice-icon" data-type="info" aria-hidden="true">
+      <i class="fas fa-circle-info"></i>
+    </div>
+    <h2 id="systemNoticeTitle" class="h4 fw-bold"></h2>
+    <p id="systemNoticeMessage" class="system-notice-message text-secondary mb-3"></p>
+    <div id="systemNoticeInputWrap" class="d-none text-start mb-2">
+      <input id="systemNoticeInput" type="number" class="form-control">
+      <div id="systemNoticeValidation" class="system-notice-validation mt-1"></div>
+    </div>
+    <div class="d-flex justify-content-center gap-2 mt-3">
+      <button id="systemNoticeCancel" type="button" class="btn btn-secondary d-none">Batal</button>
+      <button id="systemNoticeConfirm" type="button" class="btn btn-primary">OK</button>
+    </div>
+  </section>
+</div>
+
 <!-- JS Bootstrap -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
@@ -696,9 +760,23 @@
   let modalInstance = null;
   let currentTab = 'utama';
   let isBackStepPushed = false;
+  let activeSystemNotice = null;
+  const systemNoticeQueue = [];
 
   document.addEventListener("DOMContentLoaded", function() {
     modalInstance = new bootstrap.Modal(document.getElementById('addModal'));
+    document.getElementById('systemNoticeConfirm').addEventListener('click', confirmSystemNotice);
+    document.getElementById('systemNoticeCancel').addEventListener('click', () => closeSystemNotice({ isDismissed: true }));
+    document.getElementById('systemNoticeBackdrop').addEventListener('click', (event) => {
+      if (event.target.id === 'systemNoticeBackdrop' && activeSystemNotice && activeSystemNotice.options.showCancelButton) {
+        closeSystemNotice({ isDismissed: true });
+      }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && activeSystemNotice && activeSystemNotice.options.showCancelButton) {
+        closeSystemNotice({ isDismissed: true });
+      }
+    });
     
     const options = { year: 'numeric', month: 'long', day: 'numeric' };
     const dateStr = new Date().toLocaleDateString('ms-MY', options);
@@ -712,6 +790,86 @@
     fetchSettingsRealtime();
     fetchClaimsData();
   });
+
+  function showSystemNotice(options) {
+    return new Promise((resolve) => {
+      systemNoticeQueue.push({ options, resolve });
+      displayNextSystemNotice();
+    });
+  }
+
+  function displayNextSystemNotice() {
+    if (activeSystemNotice || systemNoticeQueue.length === 0) return;
+
+    activeSystemNotice = systemNoticeQueue.shift();
+    const options = activeSystemNotice.options;
+    const iconClasses = {
+      success: 'fa-circle-check',
+      error: 'fa-circle-xmark',
+      warning: 'fa-triangle-exclamation',
+      info: 'fa-circle-info'
+    };
+    const icon = document.getElementById('systemNoticeIcon');
+    const inputWrap = document.getElementById('systemNoticeInputWrap');
+    const input = document.getElementById('systemNoticeInput');
+    const confirmButton = document.getElementById('systemNoticeConfirm');
+    const cancelButton = document.getElementById('systemNoticeCancel');
+
+    document.getElementById('systemNoticeTitle').textContent = options.title || '';
+    document.getElementById('systemNoticeMessage').textContent = options.text || '';
+    icon.dataset.type = options.icon || 'info';
+    icon.innerHTML = `<i class="fas ${iconClasses[options.icon] || iconClasses.info}"></i>`;
+    inputWrap.classList.toggle('d-none', options.input !== 'number');
+    input.value = '';
+    document.getElementById('systemNoticeValidation').textContent = '';
+    input.removeAttribute('min');
+    input.removeAttribute('max');
+    input.removeAttribute('step');
+    Object.entries(options.inputAttributes || {}).forEach(([name, value]) => input.setAttribute(name, value));
+
+    confirmButton.textContent = options.confirmButtonText || 'OK';
+    confirmButton.style.backgroundColor = options.confirmButtonColor || '#0F2C59';
+    confirmButton.style.borderColor = options.confirmButtonColor || '#0F2C59';
+    cancelButton.textContent = options.cancelButtonText || 'Batal';
+    cancelButton.style.backgroundColor = options.cancelButtonColor || '';
+    cancelButton.style.borderColor = options.cancelButtonColor || '';
+    cancelButton.classList.toggle('d-none', !options.showCancelButton);
+
+    const backdrop = document.getElementById('systemNoticeBackdrop');
+    backdrop.classList.remove('d-none');
+    backdrop.setAttribute('aria-hidden', 'false');
+    if (options.input === 'number') input.focus();
+    else confirmButton.focus();
+  }
+
+  function confirmSystemNotice() {
+    if (!activeSystemNotice) return;
+
+    const options = activeSystemNotice.options;
+    const input = document.getElementById('systemNoticeInput');
+    const value = options.input === 'number' ? input.value : true;
+    const validationMessage = options.inputValidator ? options.inputValidator(value) : null;
+
+    if (validationMessage) {
+      document.getElementById('systemNoticeValidation').textContent = validationMessage;
+      input.focus();
+      return;
+    }
+
+    closeSystemNotice({ isConfirmed: true, value });
+  }
+
+  function closeSystemNotice(result) {
+    if (!activeSystemNotice) return;
+
+    const notice = activeSystemNotice;
+    activeSystemNotice = null;
+    const backdrop = document.getElementById('systemNoticeBackdrop');
+    backdrop.classList.add('d-none');
+    backdrop.setAttribute('aria-hidden', 'true');
+    notice.resolve(result);
+    setTimeout(displayNextSystemNotice, 0);
+  }
 
   // LOGIK REKABENTUK BACK TELEFON STRICT 2-KALI
   window.addEventListener('popstate', function(event) {
@@ -870,7 +1028,7 @@
     }
 
     if (!perkara || !tarikh || !selectedTempat) {
-      Swal.fire({
+      showSystemNotice({
         title: 'Ralat!',
         text: 'Sila lengkapkan semua medan jawapan.',
         icon: 'warning',
@@ -896,7 +1054,7 @@
         btn.disabled = false;
         btn.innerHTML = `Simpan Data`;
         modalInstance.hide();
-        Swal.fire({
+        showSystemNotice({
           title: 'Berjaya!',
           text: 'Rekod tuntutan telah dikemaskini.',
           icon: 'success',
@@ -906,7 +1064,7 @@
       .catch((error) => {
         btn.disabled = false;
         btn.innerHTML = `Simpan Data`;
-        Swal.fire({
+        showSystemNotice({
           title: 'Ralat!',
           text: error.message,
           icon: 'error',
@@ -920,7 +1078,7 @@
         btn.disabled = false;
         btn.innerHTML = `Simpan Data`;
         modalInstance.hide();
-        Swal.fire({
+        showSystemNotice({
           title: 'Berjaya!',
           text: 'Data tuntutan baru telah disimpan.',
           icon: 'success',
@@ -930,7 +1088,7 @@
       .catch((error) => {
         btn.disabled = false;
         btn.innerHTML = `Simpan Data`;
-        Swal.fire({
+        showSystemNotice({
           title: 'Ralat!',
           text: error.message,
           icon: 'error',
@@ -938,47 +1096,6 @@
         });
       });
     }
-  }
-
-  // Pengesahan Taip No. BIL Untuk Kemaskini
-  function promptEditByBil() {
-    if (claimsData.length === 0) {
-      Swal.fire({
-        title: 'Tiada Data',
-        text: 'Tiada rekod tuntutan tersimpan untuk dikemaskini.',
-        icon: 'info',
-        confirmButtonColor: '#0F2C59'
-      });
-      return;
-    }
-
-    Swal.fire({
-      title: 'Kemaskini Rekod Tuntutan',
-      text: `Sila taip No. BIL (1 hingga ${claimsData.length}) rekod yang ingin dikemaskini:`,
-      input: 'number',
-      inputAttributes: {
-        min: 1,
-        max: claimsData.length,
-        step: 1
-      },
-      showCancelButton: true,
-      confirmButtonText: 'Teruskan',
-      cancelButtonText: 'Batal',
-      confirmButtonColor: '#0F2C59',
-      inputValidator: (value) => {
-        if (!value || value < 1 || value > claimsData.length) {
-          return `Sila masukkan No. BIL yang sah antara 1 hingga ${claimsData.length}`;
-        }
-      }
-    }).then((result) => {
-      if (result.isConfirmed) {
-        const bilIndex = parseInt(result.value) - 1;
-        const targetItem = claimsData[bilIndex];
-        if (targetItem) {
-          editItemByObject(targetItem);
-        }
-      }
-    });
   }
 
   function editItemByObject(item) {
@@ -1000,7 +1117,7 @@
   }
 
   function hapusRekod(item) {
-    Swal.fire({
+    showSystemNotice({
       title: 'Padam Rekod?',
       text: `Adakah anda pasti ingin memadam rekod "${item.perkara}"?`,
       icon: 'warning',
@@ -1013,7 +1130,7 @@
       if (result.isConfirmed) {
         db.collection("tuntutan").doc(item.id).delete()
           .then(() => {
-            Swal.fire({
+            showSystemNotice({
               title: 'Berjaya!',
               text: 'Rekod tuntutan telah dipadam.',
               icon: 'success',
@@ -1021,7 +1138,7 @@
             });
           })
           .catch((error) => {
-            Swal.fire({
+            showSystemNotice({
               title: 'Ralat!',
               text: error.message,
               icon: 'error',
@@ -1035,7 +1152,7 @@
   // Hapus Semua Data
   function hapusSemuaData() {
     if (claimsData.length === 0) {
-      Swal.fire({
+      showSystemNotice({
         title: 'Tiada Data',
         text: 'Tiada rekod untuk dihapuskan.',
         icon: 'info',
@@ -1044,7 +1161,7 @@
       return;
     }
 
-    Swal.fire({
+    showSystemNotice({
       title: 'AMARAN!',
       text: `Adakah anda benar-benar ingin menghapuskan KESEMUA ${claimsData.length} rekod tuntutan?`,
       icon: 'error',
@@ -1062,14 +1179,14 @@
         });
 
         batch.commit().then(() => {
-          Swal.fire({
+          showSystemNotice({
             title: 'Berjaya!',
             text: 'Semua rekod tuntutan telah dihapuskan.',
             icon: 'success',
             confirmButtonColor: '#0F2C59'
           });
         }).catch(error => {
-          Swal.fire({
+          showSystemNotice({
             title: 'Ralat!',
             text: error.message,
             icon: 'error',
@@ -1132,7 +1249,7 @@
     .then(() => {
       btn.disabled = false;
       btn.innerHTML = `<i class="fas fa-save"></i> Simpan Tetapan`;
-      Swal.fire({
+      showSystemNotice({
         title: 'Berjaya!',
         text: 'Tetapan berjaya disimpan ke awan dan akan dikemaskini di semua peranti.',
         icon: 'success',
@@ -1142,7 +1259,7 @@
     .catch((error) => {
       btn.disabled = false;
       btn.innerHTML = `<i class="fas fa-save"></i> Simpan Tetapan`;
-      Swal.fire({
+      showSystemNotice({
         title: 'Ralat!',
         text: error.message,
         icon: 'error',
